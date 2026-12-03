@@ -15,6 +15,7 @@ import {
   ConfirmarModal,
   UnidadEditarModal,
 } from './Modals';
+import { ClassroomManagement } from './ClassroomManagement';
 
 export const DocenteView: React.FC = () => {
   const {
@@ -30,8 +31,12 @@ export const DocenteView: React.FC = () => {
     intentos,
     notaDocente,
     alumnos,
+    activoId,
     contenido,
     ajustes,
+    crearAlumno,
+    seleccionarAlumno,
+    eliminarAlumno,
     actualizarAjustes,
     guardarContenido,
     navegar,
@@ -40,6 +45,10 @@ export const DocenteView: React.FC = () => {
   const [alumnoModal, setAlumnoModal] = useState<StudentRecord | null>(null);
   const [editarUnit, setEditarUnit] = useState<UnitDef | null>(null);
   const [crearEnMod, setCrearEnMod] = useState<'m1' | 'm2' | 'm3' | null>(null);
+  const [nuevoPerfilAbierto, setNuevoPerfilAbierto] = useState(false);
+  const [nuevoNino, setNuevoNino] = useState('');
+  const [nuevoAcompanante, setNuevoAcompanante] = useState('');
+  const [nuevaRelacion, setNuevaRelacion] = useState('Mamá');
   const [confirmState, setConfirmState] = useState<{
     mensaje: string;
     textoOk: string;
@@ -59,7 +68,9 @@ export const DocenteView: React.FC = () => {
   const lista: StudentRecord[] =
     modo === 'nube'
       ? alumnos
-      : perfil
+      : alumnos.length > 0
+        ? alumnos
+        : perfil
         ? [
             {
               id: 'local',
@@ -102,8 +113,8 @@ export const DocenteView: React.FC = () => {
           role="status"
           className="border border-[var(--warn)] bg-[var(--warn-soft)] rounded-[4px] p-4 text-[0.94rem]"
         >
-          <strong>Modo solo lectura en nube.</strong> Los cambios de progreso se
-          guardan en este dispositivo.
+          <strong>No se pudo sincronizar el progreso.</strong> Revisa la
+          conexión y los permisos de la cuenta.
         </div>
       )}
 
@@ -116,8 +127,9 @@ export const DocenteView: React.FC = () => {
         </h1>
         {modo === 'local' && (
           <p className="text-[0.94rem] text-[var(--muted)]">
-            Modo local: aquí aparece el niño registrado en este dispositivo. Al
-            conectar con la nube y compartir la app, verá a todos los niños.
+            Los perfiles y avances se guardan en este dispositivo. Puede
+            administrar varios niños desde este navegador; no se comparten con
+            otros dispositivos.
           </p>
         )}
       </div>
@@ -245,6 +257,16 @@ export const DocenteView: React.FC = () => {
                       </td>
                       <td className="p-3.5 text-right">
                         <div className="inline-flex gap-2">
+                          {modo === 'local' && (
+                            <button
+                              type="button"
+                              disabled={a.id === activoId}
+                              onClick={() => seleccionarAlumno(a.id)}
+                              className="min-h-[40px] px-3 rounded-[4px] border border-[var(--line)] bg-[var(--surface)] text-[0.84rem] font-semibold hover:border-[var(--ink)] disabled:opacity-60 disabled:cursor-default cursor-pointer"
+                            >
+                              {a.id === activoId ? 'En uso en aula' : 'Usar en aula'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setAlumnoModal(a)}
@@ -263,6 +285,24 @@ export const DocenteView: React.FC = () => {
                           >
                             Evaluación
                           </button>
+                          {modo === 'local' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({
+                                  mensaje: `¿Quitar el perfil de ${a.perfil.nino} de este dispositivo? Se borrará también su avance.`,
+                                  textoOk: 'Quitar perfil',
+                                  onConfirm: () => {
+                                    eliminarAlumno(a.id);
+                                    setConfirmState(null);
+                                  },
+                                })
+                              }
+                              className="min-h-[40px] px-3 rounded-[4px] border border-[var(--warn)] text-[var(--warn)] text-[0.84rem] font-semibold cursor-pointer"
+                            >
+                              Quitar
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -274,11 +314,86 @@ export const DocenteView: React.FC = () => {
             <p className="p-6 text-[var(--muted)]">
               {cargando
                 ? 'Cargando…'
-                : 'Todavía no hay niños inscritos. Comparta la app con las familias: cuando escriban el nombre del niño, aparecerán aquí.'}
+                : modo === 'local'
+                  ? 'Todavía no hay perfiles guardados en este dispositivo. Registre un niño desde el Aula.'
+                  : 'Todavía no hay estudiantes inscritos. Crea un aula y registra al primer estudiante en Gestión del aula en línea.'}
             </p>
           )}
         </div>
       </section>
+
+      {modo === 'nube' && <ClassroomManagement />}
+
+      {modo === 'local' && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-editorial text-[1.5rem] text-[var(--ink)]">
+                Perfiles de este dispositivo
+              </h2>
+              <p className="text-[0.94rem] text-[var(--muted)]">
+                Cada niño conserva su propio avance en este navegador.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNuevoPerfilAbierto((open) => !open)}
+              className="min-h-[44px] px-4 rounded-[4px] border border-[var(--line)] bg-[var(--surface)] font-semibold hover:border-[var(--ink)] cursor-pointer"
+            >
+              {nuevoPerfilAbierto ? 'Cancelar' : 'Agregar niño'}
+            </button>
+          </div>
+          {nuevoPerfilAbierto && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const nino = nuevoNino.trim();
+                const acompanante = nuevoAcompanante.trim();
+                if (!nino || !acompanante) return;
+                crearAlumno({ nino, acompanante, relacion: nuevaRelacion });
+                setNuevoNino('');
+                setNuevoAcompanante('');
+                setNuevaRelacion('Mamá');
+                setNuevoPerfilAbierto(false);
+              }}
+              className="bg-[var(--surface)] border border-[var(--line)] rounded-[4px] p-5 grid grid-cols-1 md:grid-cols-4 gap-4 items-end"
+            >
+              <label className="flex flex-col gap-1.5 font-semibold text-[0.9rem]">
+                <span>Nombre del niño o niña</span>
+                <input
+                  required
+                  value={nuevoNino}
+                  onChange={(e) => setNuevoNino(e.target.value)}
+                  className="min-h-[44px] px-3 bg-[var(--surface)] border border-[var(--line)] rounded-[4px]"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 font-semibold text-[0.9rem]">
+                <span>Nombre del acompañante</span>
+                <input
+                  required
+                  value={nuevoAcompanante}
+                  onChange={(e) => setNuevoAcompanante(e.target.value)}
+                  className="min-h-[44px] px-3 bg-[var(--surface)] border border-[var(--line)] rounded-[4px]"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 font-semibold text-[0.9rem]">
+                <span>Relación</span>
+                <input
+                  value={nuevaRelacion}
+                  onChange={(e) => setNuevaRelacion(e.target.value)}
+                  className="min-h-[44px] px-3 bg-[var(--surface)] border border-[var(--line)] rounded-[4px]"
+                />
+              </label>
+              <button
+                type="submit"
+                className="min-h-[44px] px-5 bg-[var(--accent)] text-[var(--accent-ink)] rounded-[4px] font-bold cursor-pointer"
+              >
+                Crear perfil
+              </button>
+            </form>
+          )}
+        </section>
+      )}
 
       {/* Gestión de contenidos */}
       <section className="space-y-4">
@@ -287,8 +402,9 @@ export const DocenteView: React.FC = () => {
             Gestión de contenidos
           </h2>
           <p className="text-[0.94rem] text-[var(--muted)]">
-            Cree, edite, oculte o elimine unidades. Los cambios les llegan a
-            todas las familias.
+            {modo === 'local'
+              ? 'Cree, edite, oculte o elimine unidades. Los cambios se guardan en este dispositivo.'
+              : 'Los cambios al currículo todavía se guardan solo en este navegador; no se sincronizan con las familias.'}
           </p>
         </div>
 

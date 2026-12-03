@@ -22,6 +22,7 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
     alumnos,
     contenido,
     guardarNotaAlumnoCloud,
+    seleccionarAlumno,
     navegar,
     mostrarToast,
   } = useCamino();
@@ -34,6 +35,9 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
   // Lista unificada de perfiles disponibles
   const estudiantesDisponibles: StudentRecord[] = useMemo(() => {
     if (modo === 'nube' && alumnos.length > 0) {
+      return alumnos.filter((a) => !!a.perfil);
+    }
+    if (modo === 'local' && alumnos.length > 0) {
       return alumnos.filter((a) => !!a.perfil);
     }
     if (perfil) {
@@ -183,15 +187,20 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
                 {alumnoActivo.perfil.nino}
               </h1>
               <p className="text-[0.92rem] text-[var(--muted)]">
-                Acompañante: {alumnoActivo.perfil.acompanante} (
-                {alumnoActivo.perfil.relacion}) · Última actualización{' '}
-                {fecha(alumnoActivo.actualizado)}
+                {alumnoActivo.perfil.acompanante
+                  ? `Acompañante: ${alumnoActivo.perfil.acompanante}${
+                      alumnoActivo.perfil.relacion
+                        ? ` (${alumnoActivo.perfil.relacion})`
+                        : ''
+                    } · `
+                  : ''}
+                Última actualización {fecha(alumnoActivo.actualizado)}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Selector de alumno si hay varios en la nube */}
+        {/* Selector de perfil disponible en este dispositivo o en la nube */}
         {estudiantesDisponibles.length > 1 && (
           <label className="flex flex-col gap-1 text-[0.86rem] font-semibold min-w-[240px]">
             <span>Estudiante activo</span>
@@ -199,6 +208,7 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
               value={alumnoActivo.id}
               onChange={(e) => {
                 setSelectedId(e.target.value);
+                seleccionarAlumno(e.target.value);
                 navegar(`#evaluacion/${encodeURIComponent(e.target.value)}`);
               }}
               className="min-h-[44px] px-3 bg-[var(--surface)] border border-[var(--line)] rounded-[4px]"
@@ -400,6 +410,7 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
           </div>
 
           {/* Notas interdisciplinares */}
+          {(modo === 'local' || rol === 'docente') && (
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-[4px] p-6 space-y-3">
             <h2 className="font-editorial text-[1.35rem] text-[var(--ink)]">
               Notas interdisciplinares
@@ -434,6 +445,7 @@ export const EvaluacionView: React.FC<EvaluacionViewProps> = ({ alumnoId }) => {
               </button>
             </div>
           </div>
+          )}
         </aside>
       </div>
     </div>
