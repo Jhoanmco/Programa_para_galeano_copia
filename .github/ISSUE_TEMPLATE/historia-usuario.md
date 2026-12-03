@@ -36,4 +36,4 @@ Escenario: <nombre del escenario>
 - [ ] Pruebas realizadas
 - [ ] Documentación y diagramas actualizados si hubo cambios de diseño
 - [ ] El Product Owner confirmó los criterios de aceptación
-- [ ] El Pull Request fue aprobado por un Code Owner del otro grupo
+- [ ] El Pull Request fue aprobado por otro integrante del equipo, distinto del autor y del Product Owner (o se registró la excepción por falta de revisor independiente)

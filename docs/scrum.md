@@ -11,7 +11,7 @@ Construir un taller interactivo que ayude a docentes a diseñar, validar y expor
 | Product Owner | Mantiene y prioriza el Product Backlog; redacta Issues con valor, criterios de aceptación en Gherkin y contexto suficiente. Acepta el resultado funcional, pero no aprueba ni fusiona Pull Requests. |
 | Scrum Master | Rota cada sprint. Convoca y facilita las ceremonias, ayuda a remover impedimentos y asegura que las actas queden en el repositorio. |
 | Equipo de desarrollo | Refina y estima el trabajo, acuerda el Sprint Backlog, implementa, prueba y abre Pull Requests. |
-| Code Owner | Una persona del otro grupo revisa y aprueba el Pull Request antes de que se fusione. |
+| Revisor del código | Un integrante del mismo equipo, distinto del autor y del Product Owner, revisa y aprueba el Pull Request antes de que se fusione. |
 
 Completar los nombres del equipo en el README cuando se acuerden. La rotación del Scrum Master se registra en el Planning de cada sprint.
 
@@ -55,7 +55,8 @@ El Project incluye los campos `Tipo`, `Prioridad`, `Story Points` y `Sprint`, ad
 - El equipo no empieza un Issue hasta que cumpla el DoR y haya sido seleccionado para el sprint, salvo acuerdo explícito registrado en el acta.
 - Crear una rama por Issue, por ejemplo `feat/42-exportar-svg` o `fix/43-validar-distancia`.
 - Abrir un Pull Request por Issue. Incluir `Closes #N`, resumen y pasos concretos para probar los criterios de aceptación.
-- Solicitar aprobación a un Code Owner del otro grupo. No fusionar el PR sin esa aprobación y no subir cambios directamente a `main`.
+- Solicitar aprobación a otro integrante del mismo equipo, distinto del autor y del Product Owner. No subir cambios directamente a `main`.
+- Si no hay una persona disponible para una revisión independiente, registrar la excepción y las pruebas realizadas; el responsable del repositorio decide si fusiona el PR. No se debe simular una aprobación.
 - Tras la integración, comprobar el DoD y mover el Issue a `Done`.
 - Si una persona no es colaboradora del repositorio, trabaja desde un fork y abre el PR contra el repositorio original. No se le asigna el Issue ni se espera que mueva tarjetas; el Scrum Master o el PO registra esos cambios.
 
