@@ -16,8 +16,8 @@ import {
   StudentRecord,
   UnitDef,
 } from '../types/camino';
-import { callar, setCloudTTS } from '../utils/audio';
-import { CloudDownloads, setCloudDownloads } from '../utils/printTemplates';
+import { callar } from '../utils/audio';
+import { supabase } from '../lib/supabase';
 
 /* =========================================================
    LOCALSTORAGE WRAPPER
@@ -39,6 +39,62 @@ export const LS = {
     }
   },
 };
+
+const KEY_ALUMNOS = 'ct-alumnos';
+const KEY_ACTIVO = 'ct-activo';
+
+interface ProgresoGuardado {
+  perfil?: PerfilAcompanamiento | null;
+  done?: Record<string, DoneRecord>;
+  checks?: Record<string, boolean[]>;
+  actividades?: Record<string, boolean>;
+  intentos?: Record<string, number>;
+  notaDocente?: string;
+}
+
+function nuevoIdAlumno(): string {
+  return `a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function registroDesde(
+  id: string,
+  perfil: PerfilAcompanamiento,
+  prog?: ProgresoGuardado | null
+): StudentRecord {
+  return {
+    id,
+    perfil,
+    done: prog?.done || {},
+    checks: prog?.checks || {},
+    actividades: prog?.actividades || {},
+    intentos: prog?.intentos || {},
+    notaDocente: prog?.notaDocente || '',
+    actualizado: Date.now(),
+  };
+}
+
+function cargarRoster(): { alumnos: StudentRecord[]; activoId: string | null } {
+  let alumnos = LS.get<StudentRecord[]>(KEY_ALUMNOS, []).filter((a) => !!a?.perfil);
+  let activoId = LS.get<string | null>(KEY_ACTIVO, null);
+
+  if (!alumnos.length) {
+    const prog = LS.get<ProgresoGuardado | null>('ct-progreso', null);
+    if (prog?.perfil) {
+      const id = nuevoIdAlumno();
+      alumnos = [registroDesde(id, prog.perfil, prog)];
+      activoId = id;
+      LS.set(KEY_ALUMNOS, alumnos);
+      LS.set(KEY_ACTIVO, id);
+    }
+  }
+
+  if (!alumnos.some((a) => a.id === activoId)) {
+    activoId = alumnos[0]?.id ?? null;
+    LS.set(KEY_ACTIVO, activoId);
+  }
+
+  return { alumnos, activoId };
+}
 
 /* =========================================================
    TIPOS DE CONECTOR CLOUD (window.claude.use)
@@ -118,6 +174,11 @@ interface CaminoContextValue {
   setNotaLocal: (nota: string) => void;
   contenido: Record<string, Partial<UnitDef>>;
   alumnos: StudentRecord[];
+  activoId: string | null;
+  refrescarDatos: () => void;
+  crearAlumno: (perfil: PerfilAcompanamiento) => void;
+  seleccionarAlumno: (id: string) => void;
+  eliminarAlumno: (id: string) => void;
   ajustes: AjustesUsuario;
   actualizarAjustes: (patch: Partial<AjustesUsuario>) => void;
   tabUnidad: 'guia' | 'lamina' | 'docente';
@@ -147,51 +208,63 @@ const DEFAULT_AJUSTES: AjustesUsuario = {
   escala: 1,
 };
 
-export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
+interface CaminoProviderProps {
+  children: React.ReactNode;
+  authUserId?: string;
+  authRole?: RolUsuario;
+  authDisplayName?: string | null;
+}
+
+export const CaminoProvider: React.FC<CaminoProviderProps> = ({
   children,
+  authUserId,
+  authRole = 'acompanante',
+  authDisplayName,
 }) => {
-  const savedProg = LS.get<{
-    perfil?: PerfilAcompanamiento | null;
-    done?: Record<string, DoneRecord>;
-    checks?: Record<string, boolean[]>;
-    actividades?: Record<string, boolean>;
-    intentos?: Record<string, number>;
-    notaDocente?: string;
-  } | null>('ct-progreso', null);
+  const autenticado = !!authUserId;
+  const rosterInicial = autenticado
+    ? { alumnos: [] as StudentRecord[], activoId: null }
+    : cargarRoster();
+  const sesionInicial =
+    rosterInicial.alumnos.find((a) => a.id === rosterInicial.activoId) || null;
 
   const [ruta, setRuta] = useState<RutaApp>(() => parseHash(window.location.hash));
-  const [modo, setModo] = useState<ModoPersistencia>('local');
-  const [rol, setRolState] = useState<RolUsuario>(() =>
-    LS.get<RolUsuario>('ct-rol', 'acompanante')
+  const [modo, setModo] = useState<ModoPersistencia>(
+    autenticado ? 'nube' : 'local'
+  );
+  const [rol, setRolState] = useState<RolUsuario>(
+    autenticado ? authRole : LS.get<RolUsuario>('ct-rol', 'acompanante')
   );
   const [puedeDocente, setPuedeDocente] = useState<boolean>(false);
-  const [uid, setUid] = useState<string | null>(null);
+  const [uid, setUid] = useState<string | null>(authUserId || null);
   const [soloLectura, setSoloLectura] = useState<boolean>(false);
-  const [cargando, setCargando] = useState<boolean>(false);
+  const [cargando, setCargando] = useState<boolean>(autenticado);
 
   const [perfil, setPerfilState] = useState<PerfilAcompanamiento | null>(
-    savedProg?.perfil || null
+    sesionInicial?.perfil || null
   );
   const [done, setDone] = useState<Record<string, DoneRecord>>(
-    savedProg?.done || {}
+    sesionInicial?.done || {}
   );
   const [checks, setChecks] = useState<Record<string, boolean[]>>(
-    savedProg?.checks || {}
+    sesionInicial?.checks || {}
   );
   const [actividades, setActividades] = useState<Record<string, boolean>>(
-    savedProg?.actividades || {}
+    sesionInicial?.actividades || {}
   );
   const [intentos, setIntentos] = useState<Record<string, number>>(
-    savedProg?.intentos || {}
+    sesionInicial?.intentos || {}
   );
   const [notaDocente, setNotaDocente] = useState<string>(
-    savedProg?.notaDocente || ''
+    sesionInicial?.notaDocente || ''
   );
 
   const [contenido, setContenido] = useState<Record<string, Partial<UnitDef>>>(
     () => LS.get<Record<string, Partial<UnitDef>>>('ct-contenido', {})
   );
-  const [alumnos, setAlumnos] = useState<StudentRecord[]>([]);
+  const [alumnos, setAlumnos] = useState<StudentRecord[]>(rosterInicial.alumnos);
+  const [activoId, setActivoId] = useState<string | null>(rosterInicial.activoId);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [ajustes, setAjustes] = useState<AjustesUsuario>(() => ({
     ...DEFAULT_AJUSTES,
     ...LS.get<Partial<AjustesUsuario>>('ct-ajustes', {}),
@@ -203,6 +276,8 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
   const [modalAjustesAbierto, setModalAjustesAbierto] = useState<boolean>(false);
   const [modalPerfilAbierto, setModalPerfilAbierto] = useState<boolean>(false);
 
+  const alumnosRef = useRef<StudentRecord[]>(rosterInicial.alumnos);
+  const activoRef = useRef<string | null>(rosterInicial.activoId);
   const dbRef = useRef<CloudDB | null>(null);
   const existeRef = useRef<boolean>(false);
   const pendienteRef = useRef<boolean>(false);
@@ -244,6 +319,201 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
   const anunciarVivo = useCallback((msg: string) => {
     setVivoText(msg);
   }, []);
+  const refrescarDatos = useCallback(() => {
+    setRefreshVersion((version) => version + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!authUserId) return;
+    const client = supabase;
+    if (!client) {
+      setSoloLectura(true);
+      setCargando(false);
+      setToastMsg('No se pudo conectar con Supabase. Revisa la configuración.');
+      return;
+    }
+
+    let active = true;
+    const cargarDatosRemotos = async () => {
+      setCargando(true);
+      try {
+        let studentIds = authRole === 'estudiante' ? [authUserId] : [];
+
+        if (authRole === 'docente') {
+          const { data: classrooms, error: classroomsError } = await client
+            .from('classrooms')
+            .select('id')
+            .eq('teacher_id', authUserId);
+          if (classroomsError) throw classroomsError;
+
+          const classroomIds = (classrooms || []).map((row) => row.id);
+          if (classroomIds.length) {
+            const { data: memberships, error: membershipsError } = await client
+              .from('classroom_students')
+              .select('student_id')
+              .in('classroom_id', classroomIds);
+            if (membershipsError) throw membershipsError;
+            studentIds = (memberships || []).map((row) => row.student_id);
+          }
+        } else if (authRole === 'acompanante') {
+          const { data: links, error: linksError } = await client
+            .from('student_guardians')
+            .select('student_id')
+            .eq('guardian_id', authUserId);
+          if (linksError) throw linksError;
+          studentIds = (links || []).map((row) => row.student_id);
+        }
+
+        const uniqueStudentIds = [...new Set(studentIds)];
+        if (!uniqueStudentIds.length) {
+          if (!active) return;
+          alumnosRef.current = [];
+          activoRef.current = null;
+          setAlumnos([]);
+          setActivoId(null);
+          setPerfilState(null);
+          setDone({});
+          setChecks({});
+          setActividades({});
+          setIntentos({});
+          setNotaDocente('');
+          setCargando(false);
+          return;
+        }
+
+        const [
+          { data: studentProfiles, error: profilesError },
+          { data: progressRows, error: progressError },
+        ] = await Promise.all([
+          client
+            .from('profiles')
+            .select('id, display_name')
+            .in('id', uniqueStudentIds),
+          client
+            .from('student_progress')
+            .select(
+              'student_id, student_profile, done, checks, activities, attempts, updated_at'
+            )
+            .in('student_id', uniqueStudentIds),
+        ]);
+        if (profilesError) throw profilesError;
+        if (progressError) throw progressError;
+
+        let noteRows: Array<{ student_id: string; note: string }> = [];
+        let guardianRows: Array<{ student_id: string; guardian_id: string }> = [];
+        let guardianProfiles: Array<{ id: string; display_name: string | null }> =
+          [];
+        if (authRole === 'docente') {
+          const { data: notes, error: notesError } = await client
+            .from('student_teacher_notes')
+            .select('student_id, note')
+            .in('student_id', uniqueStudentIds);
+          if (notesError) throw notesError;
+          noteRows = notes || [];
+
+          const { data: guardians, error: guardiansError } = await client
+            .from('student_guardians')
+            .select('student_id, guardian_id')
+            .in('student_id', uniqueStudentIds);
+          if (guardiansError) throw guardiansError;
+          guardianRows = guardians || [];
+          const guardianIds = [...new Set(guardianRows.map((row) => row.guardian_id))];
+          if (guardianIds.length) {
+            const { data: linkedProfiles, error: linkedProfilesError } =
+              await client
+                .from('profiles')
+                .select('id, display_name')
+                .in('id', guardianIds);
+            if (linkedProfilesError) throw linkedProfilesError;
+            guardianProfiles = linkedProfiles || [];
+          }
+        }
+        if (!active) return;
+
+        const profileById = new Map(
+          (studentProfiles || []).map((row) => [row.id, row.display_name])
+        );
+        const progressById = new Map(
+          (progressRows || []).map((row) => [row.student_id, row])
+        );
+        const noteById = new Map(
+          noteRows.map((row) => [row.student_id, row.note])
+        );
+        const guardianNameById = new Map(
+          guardianProfiles.map((row) => [row.id, row.display_name])
+        );
+        const guardianNameByStudent = new Map<string, string>();
+        guardianRows.forEach((row) => {
+          const name = guardianNameById.get(row.guardian_id);
+          if (name && !guardianNameByStudent.has(row.student_id)) {
+            guardianNameByStudent.set(row.student_id, name);
+          }
+        });
+        const records: StudentRecord[] = uniqueStudentIds.map((studentId) => {
+          const progress = progressById.get(studentId);
+          const savedProfile = progress?.student_profile as
+            | Partial<PerfilAcompanamiento>
+            | null;
+          return {
+            id: studentId,
+            perfil: {
+              nino:
+                savedProfile?.nino ||
+                profileById.get(studentId) ||
+                (studentId === authUserId ? authDisplayName : null) ||
+                'Estudiante',
+              acompanante:
+                savedProfile?.acompanante ||
+                guardianNameByStudent.get(studentId) ||
+                '',
+              relacion: savedProfile?.relacion || '',
+            },
+            done: (progress?.done as Record<string, DoneRecord>) || {},
+            checks: (progress?.checks as Record<string, boolean[]>) || {},
+            actividades:
+              (progress?.activities as Record<string, boolean>) || {},
+            intentos: (progress?.attempts as Record<string, number>) || {},
+            notaDocente: noteById.get(studentId) || '',
+            actualizado: progress?.updated_at
+              ? new Date(progress.updated_at).getTime()
+              : undefined,
+          };
+        });
+        const selected =
+          records.find((record) => record.id === activoRef.current) ||
+          records[0];
+        alumnosRef.current = records;
+        activoRef.current = selected.id;
+        setAlumnos(records);
+        setActivoId(selected.id);
+        setPerfilState(selected.perfil);
+        setDone(selected.done);
+        setChecks(selected.checks || {});
+        setActividades(selected.actividades || {});
+        setIntentos(selected.intentos || {});
+        setNotaDocente(selected.notaDocente || '');
+        setUid(authUserId);
+        setRolState(authRole);
+        setModo('nube');
+        soloLecturaRef.current = false;
+        setSoloLectura(false);
+        setCargando(false);
+      } catch (error) {
+        if (!active) return;
+        console.error('Could not load authorized student progress:', error);
+        setSoloLectura(true);
+        setCargando(false);
+        setToastMsg(
+          'No se pudo cargar el progreso. Verifica las migraciones y los vínculos del aula.'
+        );
+      }
+    };
+
+    void cargarDatosRemotos();
+    return () => {
+      active = false;
+    };
+  }, [authDisplayName, authRole, authUserId, refreshVersion]);
 
   // Aplicar clases funcionales html.grande y :root.contraste
   useEffect(() => {
@@ -316,182 +586,75 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
             : cur.notaDocente,
         actualizado: Date.now(),
       };
-      LS.set('ct-progreso', payload);
 
-      if (
-        cur.modo !== 'nube' ||
-        soloLecturaRef.current ||
-        !cur.uid ||
-        !dbRef.current
-      ) {
+      const idActivo = activoRef.current;
+      const perfilActual = payload.perfil;
+      if (idActivo && perfilActual) {
+        const next = alumnosRef.current.map((a) =>
+          a.id === idActivo
+            ? {
+                ...a,
+                perfil: perfilActual,
+                done: payload.done || {},
+                checks: payload.checks || {},
+                actividades: payload.actividades || {},
+                intentos: payload.intentos || {},
+                notaDocente: payload.notaDocente || '',
+                actualizado: payload.actualizado,
+              }
+            : a
+        );
+        alumnosRef.current = next;
+        if (!authUserId) {
+          LS.set(KEY_ALUMNOS, next);
+          LS.set('ct-progreso', payload);
+        }
+        setAlumnos(next);
+      }
+
+      if (cur.modo !== 'nube' || !idActivo || !authUserId) {
         return;
       }
 
       pendienteRef.current = true;
       if (tGuardarRef.current) window.clearTimeout(tGuardarRef.current);
-      tGuardarRef.current = window.setTimeout(() => {
-        const db = dbRef.current;
-        if (!db || !cur.uid) return;
-        const ref = db.doc(`progreso/${cur.uid}`);
-        enCola(ref.path, async () => {
-          if (existeRef.current) {
-            await ref.update(payload);
-          } else {
-            await ref.set(payload);
-            existeRef.current = true;
-          }
-        }).finally(() => {
+      tGuardarRef.current = window.setTimeout(async () => {
+        const client = supabase;
+        if (!client) {
           pendienteRef.current = false;
-        });
+          return;
+        }
+        try {
+          const { error } = await client.rpc('save_student_progress', {
+            p_student_id: idActivo,
+            p_payload: {
+              profile: payload.perfil || {},
+              done: payload.done || {},
+              checks: payload.checks || {},
+              activities: payload.actividades || {},
+              attempts: payload.intentos || {},
+              teacher_note: payload.notaDocente || '',
+            },
+          });
+          if (error) throw error;
+          soloLecturaRef.current = false;
+          setSoloLectura(false);
+        } catch (error) {
+          console.error('Could not save student progress:', error);
+          soloLecturaRef.current = true;
+          setSoloLectura(true);
+          mostrarToast(
+            'No se pudo guardar en Supabase. Revisa la conexión y los permisos del aula.'
+          );
+        } finally {
+          pendienteRef.current = false;
+        }
       }, 500);
     },
-    [enCola]
+    [authUserId, mostrarToast]
   );
 
-  // Conectar con window.claude.use al iniciar
-  useEffect(() => {
-    let cancelado = false;
-    const unsubs: Array<() => void> = [];
-
-    async function usar(name: 'user' | 'db' | 'tts' | 'downloads') {
-      try {
-        return window.claude && window.claude.use
-          ? await window.claude.use(name)
-          : null;
-      } catch {
-        return null;
-      }
-    }
-
-    (async function conectar() {
-      if (!(window.claude && window.claude.use)) return;
-      setCargando(true);
-      const [userRaw, dbRaw, ttsRaw, dlRaw] = await Promise.all([
-        usar('user'),
-        usar('db'),
-        usar('tts'),
-        usar('downloads'),
-      ]);
-      if (cancelado) return;
-
-      const user = userRaw as CloudUser | null;
-      const db = dbRaw as CloudDB | null;
-      setCloudTTS((ttsRaw as Parameters<typeof setCloudTTS>[0]) || null);
-      setCloudDownloads((dlRaw as CloudDownloads) || null);
-
-      let localUid: string | null = null;
-      let canDoc = false;
-      try {
-        if (user) {
-          localUid = await user.id();
-          canDoc = !!(await user.canEdit()) || !!(await user.isOwner());
-        }
-      } catch {
-        // noop
-      }
-      if (cancelado) return;
-
-      setUid(localUid);
-      setPuedeDocente(canDoc);
-      if (canDoc && LS.get<RolUsuario | null>('ct-rol', null) === null) {
-        setRolState('docente');
-      } else if (!canDoc && LS.get<RolUsuario>('ct-rol', 'acompanante') === 'docente' && db) {
-        setRolState('acompanante');
-      }
-
-      if (db && localUid) {
-        dbRef.current = db;
-        setModo('nube');
-        const timeout = window.setTimeout(() => {
-          if (!cancelado) {
-            setCargando(false);
-            mostrarToast(
-              'No pudimos conectar con la nube todavía. Puede seguir trabajando.'
-            );
-          }
-        }, 10000);
-
-        const u1 = db.doc(`progreso/${localUid}`).onSnapshot(
-          (sn) => {
-            window.clearTimeout(timeout);
-            setCargando(false);
-            if (sn.metadata.hasPendingWrites || pendienteRef.current) return;
-            if (sn.exists) {
-              const d = sn.data() as {
-                perfil?: PerfilAcompanamiento;
-                done?: Record<string, DoneRecord>;
-                checks?: Record<string, boolean[]>;
-                actividades?: Record<string, boolean>;
-                intentos?: Record<string, number>;
-                notaDocente?: string;
-              };
-              existeRef.current = true;
-              if (d.perfil) setPerfilState(d.perfil);
-              if (d.done) setDone({ ...d.done });
-              if (d.checks) setChecks({ ...d.checks });
-              if (d.actividades) setActividades({ ...d.actividades });
-              if (d.intentos) setIntentos({ ...d.intentos });
-              setNotaDocente(d.notaDocente || '');
-              LS.set('ct-progreso', {
-                perfil: d.perfil || stateSnapshotRef.current.perfil,
-                done: d.done || {},
-                checks: d.checks || {},
-                actividades: d.actividades || {},
-                intentos: d.intentos || {},
-                notaDocente: d.notaDocente || '',
-              });
-            } else if (!sn.metadata.fromCache) {
-              existeRef.current = false;
-              if (stateSnapshotRef.current.perfil) {
-                persistirProgreso();
-              }
-            }
-          },
-          (e) => {
-            window.clearTimeout(timeout);
-            setCargando(false);
-            errorDb(e);
-          }
-        );
-        unsubs.push(u1);
-
-        const u2 = db.collection('contenido').onSnapshot(
-          (sn) => {
-            const c: Record<string, Partial<UnitDef>> = {};
-            sn.docs.forEach((doc) => {
-              c[doc.id] = doc.data() as Partial<UnitDef>;
-            });
-            setContenido(c);
-            LS.set('ct-contenido', c);
-          },
-          () => {}
-        );
-        unsubs.push(u2);
-
-        if (canDoc) {
-          const u3 = db.collection('progreso').onSnapshot(
-            (sn) => {
-              setAlumnos(
-                sn.docs.map((doc) => ({
-                  id: doc.id,
-                  ...(doc.data() as Omit<StudentRecord, 'id'>),
-                }))
-              );
-            },
-            () => {}
-          );
-          unsubs.push(u3);
-        }
-      } else {
-        setCargando(false);
-      }
-    })();
-
-    return () => {
-      cancelado = true;
-      unsubs.forEach((fn) => fn());
-    };
-  }, [errorDb, mostrarToast, persistirProgreso]);
+  // El conector window.claude permanece en pausa; Supabase gestiona el progreso autenticado.
 
   // Hash routing listener
   useEffect(() => {
@@ -520,21 +683,125 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const setRol = useCallback(
     (nextRol: RolUsuario) => {
+      if (authUserId) return;
       setRolState(nextRol);
       LS.set('ct-rol', nextRol);
       if (nextRol !== 'docente' && window.location.hash === '#docente') {
         navegar('#aula');
       }
     },
-    [navegar]
+    [authUserId, navegar]
   );
+
+  const cargarEnSesion = useCallback((a: StudentRecord) => {
+    activoRef.current = a.id;
+    setActivoId(a.id);
+    if (!authUserId) LS.set(KEY_ACTIVO, a.id);
+    setPerfilState(a.perfil);
+    setDone({ ...(a.done || {}) });
+    setChecks({ ...(a.checks || {}) });
+    setActividades({ ...(a.actividades || {}) });
+    setIntentos({ ...(a.intentos || {}) });
+    setNotaDocente(a.notaDocente || '');
+    if (!authUserId) {
+      LS.set('ct-progreso', {
+        perfil: a.perfil,
+        done: a.done || {},
+        checks: a.checks || {},
+        actividades: a.actividades || {},
+        intentos: a.intentos || {},
+        notaDocente: a.notaDocente || '',
+      });
+    }
+  }, [authUserId]);
 
   const setPerfil = useCallback(
     (p: PerfilAcompanamiento) => {
+      if (authUserId && !activoRef.current) {
+        mostrarToast('Pídele al docente que vincule un estudiante a esta cuenta.');
+        return;
+      }
+      if (authUserId && authRole === 'estudiante') {
+        mostrarToast('El perfil del estudiante lo administra el docente.');
+        return;
+      }
       setPerfilState(p);
+      if (!activoRef.current) {
+        const rec = registroDesde(nuevoIdAlumno(), p);
+        const next = [...alumnosRef.current, rec];
+        alumnosRef.current = next;
+        LS.set(KEY_ALUMNOS, next);
+        setAlumnos(next);
+        cargarEnSesion(rec);
+        return;
+      }
       persistirProgreso({ perfil: p });
     },
-    [persistirProgreso]
+    [authRole, authUserId, cargarEnSesion, mostrarToast, persistirProgreso]
+  );
+
+  const crearAlumno = useCallback(
+    (p: PerfilAcompanamiento) => {
+      if (authUserId) {
+        mostrarToast(
+          'Para crear un estudiante en la nube, el administrador debe provisionar su cuenta y vincularla al aula.'
+        );
+        return;
+      }
+      if (activoRef.current) persistirProgreso();
+      const rec = registroDesde(nuevoIdAlumno(), p);
+      const next = [...alumnosRef.current, rec];
+      alumnosRef.current = next;
+      LS.set(KEY_ALUMNOS, next);
+      setAlumnos(next);
+      cargarEnSesion(rec);
+      mostrarToast(`Camino de ${p.nino} listo. Empiecen por la Unidad 1.`);
+    },
+    [authUserId, cargarEnSesion, mostrarToast, persistirProgreso]
+  );
+
+  const seleccionarAlumno = useCallback(
+    (id: string) => {
+      if (id === activoRef.current) return;
+      if (activoRef.current) persistirProgreso();
+      const found = alumnosRef.current.find((a) => a.id === id);
+      if (!found) return;
+      cargarEnSesion(found);
+      mostrarToast(`Ahora el aula es de ${found.perfil.nino}.`);
+    },
+    [cargarEnSesion, mostrarToast, persistirProgreso]
+  );
+
+  const eliminarAlumno = useCallback(
+    (id: string) => {
+      if (authUserId) {
+        mostrarToast('El vínculo del estudiante se administra desde Supabase.');
+        return;
+      }
+      const next = alumnosRef.current.filter((a) => a.id !== id);
+      alumnosRef.current = next;
+      LS.set(KEY_ALUMNOS, next);
+      setAlumnos(next);
+      if (activoRef.current === id) {
+        const otro = next[0];
+        if (otro) {
+          cargarEnSesion(otro);
+        } else {
+          activoRef.current = null;
+          setActivoId(null);
+          LS.set(KEY_ACTIVO, null);
+          setPerfilState(null);
+          setDone({});
+          setChecks({});
+          setActividades({});
+          setIntentos({});
+          setNotaDocente('');
+          LS.set('ct-progreso', null);
+        }
+      }
+      mostrarToast('Niño quitado de este dispositivo.');
+    },
+    [authUserId, cargarEnSesion, mostrarToast]
   );
 
   const setNotaLocal = useCallback(
@@ -543,6 +810,28 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
       persistirProgreso({ notaDocente: nota });
     },
     [persistirProgreso]
+  );
+
+  const guardarRegistroRemoto = useCallback(
+    async (record: StudentRecord) => {
+      if (!authUserId || !supabase) return;
+      const { error } = await supabase.rpc('save_student_progress', {
+        p_student_id: record.id,
+        p_payload: {
+          profile: record.perfil,
+          done: record.done || {},
+          checks: record.checks || {},
+          activities: record.actividades || {},
+          attempts: record.intentos || {},
+          teacher_note: record.notaDocente || '',
+        },
+      });
+      if (error) {
+        console.error('Could not save student progress:', error);
+        throw error;
+      }
+    },
+    [authUserId]
   );
 
   const marcarPaso = useCallback(
@@ -611,17 +900,30 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const guardarNotaAlumnoCloud = useCallback(
     async (alumnoId: string, nota: string) => {
-      if (modo === 'local' || alumnoId === 'local') {
+      const next = alumnosRef.current.map((a) =>
+        a.id === alumnoId
+          ? { ...a, notaDocente: nota, actualizado: Date.now() }
+          : a
+      );
+      alumnosRef.current = next;
+      if (!authUserId) LS.set(KEY_ALUMNOS, next);
+      setAlumnos(next);
+      if (activoRef.current === alumnoId) {
         setNotaLocal(nota);
-        mostrarToast('Nota guardada.');
-        return;
+      } else if (authUserId) {
+        const record = next.find((a) => a.id === alumnoId);
+        if (record) {
+          try {
+            await guardarRegistroRemoto(record);
+          } catch {
+            mostrarToast('No se pudo guardar la nota en Supabase.');
+            return;
+          }
+        }
       }
-      if (!dbRef.current) return;
-      const ref = dbRef.current.doc(`progreso/${alumnoId}`);
-      await enCola(ref.path, () => ref.update({ notaDocente: nota }));
       mostrarToast('Nota guardada.');
     },
-    [enCola, modo, mostrarToast, setNotaLocal]
+    [authUserId, guardarRegistroRemoto, mostrarToast, setNotaLocal]
   );
 
   const reiniciarAvanceAlumno = useCallback(
@@ -630,36 +932,52 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
       perfilAlumno: PerfilAcompanamiento,
       notaPrev = ''
     ) => {
-      if (modo === 'local' || alumnoId === 'local') {
+      const vacio = {
+        done: {} as Record<string, DoneRecord>,
+        checks: {} as Record<string, boolean[]>,
+        actividades: {} as Record<string, boolean>,
+        intentos: {} as Record<string, number>,
+      };
+      const next = alumnosRef.current.map((a) =>
+        a.id === alumnoId
+          ? {
+              ...a,
+              perfil: perfilAlumno,
+              notaDocente: notaPrev,
+              ...vacio,
+              actualizado: Date.now(),
+            }
+          : a
+      );
+      alumnosRef.current = next;
+      if (!authUserId) LS.set(KEY_ALUMNOS, next);
+      setAlumnos(next);
+      if (activoRef.current === alumnoId) {
+        setPerfilState(perfilAlumno);
         setDone({});
         setChecks({});
         setActividades({});
         setIntentos({});
+        setNotaDocente(notaPrev);
         persistirProgreso({
-          done: {},
-          checks: {},
-          actividades: {},
-          intentos: {},
-        });
-        mostrarToast('Avance reiniciado.');
-        return;
-      }
-      if (!dbRef.current) return;
-      const ref = dbRef.current.doc(`progreso/${alumnoId}`);
-      await enCola(ref.path, () =>
-        ref.set({
+          ...vacio,
           perfil: perfilAlumno,
           notaDocente: notaPrev,
-          done: {},
-          checks: {},
-          actividades: {},
-          intentos: {},
-          actualizado: Date.now(),
-        })
-      );
+        });
+      } else if (authUserId) {
+        const record = next.find((a) => a.id === alumnoId);
+        if (record) {
+          try {
+            await guardarRegistroRemoto(record);
+          } catch {
+            mostrarToast('No se pudo reiniciar el avance en Supabase.');
+            return;
+          }
+        }
+      }
       mostrarToast('Avance reiniciado.');
     },
-    [enCola, modo, mostrarToast, persistirProgreso]
+    [authUserId, guardarRegistroRemoto, mostrarToast, persistirProgreso]
   );
 
   return (
@@ -684,6 +1002,11 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
         setNotaLocal,
         contenido,
         alumnos,
+        activoId,
+        refrescarDatos,
+        crearAlumno,
+        seleccionarAlumno,
+        eliminarAlumno,
         ajustes,
         actualizarAjustes,
         tabUnidad,
@@ -704,7 +1027,17 @@ export const CaminoProvider: React.FC<{ children: React.ReactNode }> = ({
         setModalPerfilAbierto,
       }}
     >
-      {children}
+      {autenticado && cargando ? (
+        <main
+          className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--ink)]"
+          role="status"
+          aria-live="polite"
+        >
+          Cargando el aula y el progreso…
+        </main>
+      ) : (
+        children
+      )}
     </CaminoContext.Provider>
   );
 };
