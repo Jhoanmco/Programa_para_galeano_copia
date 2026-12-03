@@ -12,17 +12,16 @@ Proyecto para enseñar Braille a niños ("desarrollado con metodología **Scrum*
 ## Cómo está organizado el repo
 - `docs/investigacion/`: lo que vamos investigando sobre Braille y su enseñanza.
 - `docs/requisitos/`: requisitos funcionales y no funcionales.
-- `docs/actas/`: actas de cada ceremonia (planning, review, retrospectiva).
+- `docs/sprints/`: actas de Planning, Daily, Review y Retrospectiva; las plantillas están en `docs/sprints/plantillas/`.
+- `docs/scrum.md`: roles, flujo de trabajo y configuración del tablero.
+- `docs/definition-of-ready.md` y `docs/definition-of-done.md`: criterios para iniciar y terminar historias.
 - `docs/diagramas/`: diagramas en código (Mermaid), versionados junto al proyecto.
-- `docs/definition-of-done.md`: nuestro DoD.
 - `.github/ISSUE_TEMPLATE/`: plantillas para épicas, historias de usuario e historias técnicas.
 
 ## Cómo trabajamos
-1. Todo requerimiento se registra como **Issue** (épica, historia de usuario o historia técnica).
-2. Los Issues viven en el tablero de GitHub Projects (Backlog, Sprint Backlog, En progreso, En revisión, Hecho).
-3. Cada ceremonia deja un acta en `docs/actas/`.
-4. Si un cambio altera el diseño original, se actualizan los diagramas y la documentación en el mismo Pull Request.
-5. Un Issue solo pasa a Hecho si cumple el [DoD](docs/definition-of-done.md).
+Seguimos el proceso Scrum y las reglas de contribución descritos en [docs/scrum.md](docs/scrum.md). Las actas de ceremonias se guardan en `docs/sprints/` y se integran mediante Pull Request.
+
+El tablero del equipo está en [GitHub Projects](https://github.com/users/Jhoanmco/projects/3).
 
 ## Trazabilidad del Taller
 
