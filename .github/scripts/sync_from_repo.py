@@ -122,27 +122,29 @@ def call_llm(prompt: str) -> dict:
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         error_body = e.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Error HTTP {e.code} en {api_url} (modelo: {model}): {error_body}") from e
 
-    content = raw["choices"][0]["message"]["content"].strip()
+    msg = raw.get("choices", [{}])[0].get("message", {})
+    raw_content = msg.get("content") or msg.get("reasoning") or ""
+    content = raw_content.strip()
 
-    # Limpia bloques ```json ... ``` si el modelo los incluye
+    if not content:
+        raise RuntimeError(f"El modelo '{model}' devolvió contenido vacío. Respuesta: {json.dumps(raw)[:500]}")
+
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content)
         content = re.sub(r"\s*```$", "", content).strip()
 
-    # Extrae el primer objeto JSON si hubiera texto antes o después
     start = content.find("{")
     end = content.rfind("}")
     if start != -1 and end != -1:
         content = content[start : end + 1]
 
     return json.loads(content)
-
 
 def main() -> None:
     changed_files = get_changed_files()
