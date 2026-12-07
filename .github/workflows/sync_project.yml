@@ -70,6 +70,7 @@ jobs:
           parts = project_url.split("/")
           project_num = parts[-1]
           owner = parts[-3]
+          target_owner = "@me" if "/users/" in project_url else owner
           repo = os.environ["GH_REPO"]
 
           env = os.environ.copy()
@@ -105,7 +106,7 @@ jobs:
                       "item-add",
                       project_num,
                       "--owner",
-                      owner,
+                      target_owner,
                       "--url",
                       issue_url,
                   ],
