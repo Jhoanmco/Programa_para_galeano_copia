@@ -8,8 +8,6 @@ on:
       - 'Proyecto/**'
       - 'docs/requisitos/**'
       - 'docs/investigacion/**'
-    paths-ignore:
-      - 'docs/diagramas/**'
 
 permissions:
   contents: write
