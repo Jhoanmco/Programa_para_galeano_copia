@@ -189,6 +189,7 @@ def main() -> None:
 
     diagram_md = result.get("diagram_markdown", "").strip()
     if diagram_md:
+        diagram_md = sanitize_mermaid(diagram_md)
         DIAGRAMS_DIR.mkdir(parents=True, exist_ok=True)
         MAIN_DIAGRAM_FILE.write_text(diagram_md + "\n", encoding="utf-8")
         print(f"Diagrama actualizado en {MAIN_DIAGRAM_FILE}")
