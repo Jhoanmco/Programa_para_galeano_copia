@@ -50,6 +50,7 @@ jobs:
         env:
           PROJECT_TOKEN: ${{ secrets.PROJECT_PAT }}
           PROJECT_URL: ${{ vars.PROJECT_URL }}
+          GH_REPO: ${{ github.repository }}
         run: |
           python - << 'EOF'
           import json
@@ -65,28 +66,39 @@ jobs:
           if not issues:
               raise SystemExit(0)
 
-          project_url = os.environ["PROJECT_URL"].rstrip("/")
+          project_url = os.environ["PROJECT_URL"].strip().rstrip("/")
           parts = project_url.split("/")
           project_num = parts[-1]
           owner = parts[-3]
+          repo = os.environ["GH_REPO"]
 
           env = os.environ.copy()
-          env["GH_TOKEN"] = os.environ["PROJECT_TOKEN"]
+          env["GH_TOKEN"] = os.environ["PROJECT_TOKEN"].strip()
 
           for item in issues:
-              title = item["title"]
-              body = item["body"]
+              title = str(item.get("title", "")).strip()
+              raw_body = item.get("body", "")
+              if isinstance(raw_body, (list, dict)):
+                  body = json.dumps(raw_body, ensure_ascii=False, indent=2)
+              else:
+                  body = str(raw_body)
+
+              if not title:
+                  continue
 
               res = subprocess.run(
-                  ["gh", "issue", "create", "--title", title, "--body", body],
+                  ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body],
                   env=env,
                   capture_output=True,
                   text=True,
-                  check=True,
               )
-              issue_url = res.stdout.strip()
+              if res.returncode != 0:
+                  raise RuntimeError(f"Error en gh issue create: {res.stderr.strip()}")
 
-              subprocess.run(
+              issue_url = res.stdout.strip()
+              print(f"Issue creado: {issue_url}")
+
+              add_res = subprocess.run(
                   [
                       "gh",
                       "project",
@@ -98,6 +110,11 @@ jobs:
                       issue_url,
                   ],
                   env=env,
-                  check=True,
+                  capture_output=True,
+                  text=True,
               )
+              if add_res.returncode != 0:
+                  raise RuntimeError(f"Error en gh project item-add: {add_res.stderr.strip()}")
+
+              print(f"Agregado al proyecto {project_num}: {issue_url}")
           EOF
