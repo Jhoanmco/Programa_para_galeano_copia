@@ -12,3 +12,4 @@ El sistema debe permitir el registro, autenticación y asignación de roles (Adm
 1. Permitir iniciar sesión con correo institucional y contraseña encriptada.
 2. Restringir las rutas administrativas únicamente al rol Administrador.
 3. Registrar la fecha y hora del último acceso de cada usuario.
+4. Permitir cerrar sesión invalidando el token activo.
