@@ -156,6 +156,22 @@ def call_llm(prompt: str) -> dict:
 
     return obj
 
+def sanitize_mermaid(md: str) -> str:
+    def fix_brackets(match: re.Match) -> str:
+        node_id = match.group(1)
+        label = match.group(2).strip()
+        if not (label.startswith('"') and label.endswith('"')):
+            label = label.replace('"', "'")
+            return f'{node_id}["{label}"]'
+        return match.group(0)
+
+    lines = []
+    for line in md.splitlines():
+        # Convierte nodos tipo ID[texto con (paréntesis)] en ID["texto con (paréntesis)"]
+        line = re.sub(r"\b([A-Za-z0-9_]+)\[([^\[\]\n]+)\]", fix_brackets, line)
+        lines.append(line)
+    return "\n".join(lines)
+
 def main() -> None:
     changed_files = get_changed_files()
     if not changed_files:
