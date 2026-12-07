@@ -1,141 +1,176 @@
-import os
 import json
+import os
+import re
 import subprocess
+import urllib.error
 import urllib.request
+from pathlib import Path
 
-TARGET_ROOTS = ["Proyecto", "docs/requisitos", "docs/investigacion"]
-IGNORE_DIRS = {".git", ".github", "node_modules", "venv", "__pycache__", "dist", "build"}
-ALLOWED_EXTS = {
-    ".py", ".js", ".ts", ".jsx", ".tsx", ".php", ".java", ".go",
-    ".sql", ".md", ".yml", ".yaml", ".json"
-}
-
-TEMPLATE_PATHS = [
-    ".github/ISSUE_TEMPLATE/epica.md",
-    ".github/ISSUE_TEMPLATE/historia-tecnica.md",
-    ".github/ISSUE_TEMPLATE/historia-usuario.md",
-    ".github/ISSUE_TEMPLATE/requisito.md",
-    "docs/definition-of-ready.md",
-    "docs/definition-of-done.md",
-]
+WATCHED_PREFIXES = ("Proyecto/", "docs/requisitos/", "docs/investigacion/")
+DIAGRAMS_DIR = Path("docs/diagramas")
+MAIN_DIAGRAM_FILE = DIAGRAMS_DIR / "arquitectura-y-flujo.md"
 
 
-def read_file_safe(path, limit=3000):
+def run_cmd(cmd: list[str]) -> str:
+    res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return res.stdout.strip()
+
+
+def get_changed_files() -> list[str]:
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            return f.read()[:limit]
-    except Exception:
-        return ""
+        output = run_cmd(["git", "diff", "--name-only", "HEAD~1", "HEAD"])
+    except subprocess.CalledProcessError:
+        output = run_cmd(["git", "ls-files"])
+
+    files = []
+    for line in output.splitlines():
+        path = line.strip()
+        if path.startswith(WATCHED_PREFIXES) and Path(path).exists():
+            files.append(path)
+    return files
 
 
-def collect_project_files():
+def read_files_context(paths: list[str], max_chars: int = 12000) -> str:
     chunks = []
-    for root in TARGET_ROOTS:
-        if not os.path.exists(root):
-            continue
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
-            for fname in sorted(filenames):
-                ext = os.path.splitext(fname)[1].lower()
-                if ext in ALLOWED_EXTS:
-                    full_path = os.path.join(dirpath, fname)
-                    content = read_file_safe(full_path, limit=2500)
-                    chunks.append(f"=== {full_path} ===\n{content}\n")
-    return "\n".join(chunks)[:55000]
-
-
-def collect_templates_and_rules():
-    refs = []
-    for path in TEMPLATE_PATHS:
-        if os.path.exists(path):
-            refs.append(f"=== {path} ===\n{read_file_safe(path, limit=2000)}\n")
-    return "\n".join(refs)
-
-
-def collect_diagrams():
-    diagrams = []
-    diag_dir = "docs/diagramas"
-    if os.path.exists(diag_dir):
-        for fname in sorted(os.listdir(diag_dir)):
-            full_path = os.path.join(diag_dir, fname)
-            if os.path.isfile(full_path):
-                diagrams.append(f"=== {full_path} ===\n{read_file_safe(full_path, limit=3000)}\n")
-    return "\n".join(diagrams)
-
-
-def get_existing_issues():
-    res = subprocess.run(
-        ["gh", "issue", "list", "--state", "all", "--limit", "100", "--json", "title"],
-        capture_output=True,
-        text=True,
-    )
-    if res.returncode == 0 and res.stdout.strip():
+    total = 0
+    for p in paths:
         try:
-            return [item["title"] for item in json.loads(res.stdout)]
-        except Exception:
-            return []
-    return []
+            content = Path(p).read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            content = f"[No se pudo leer el archivo: {e}]"
+        block = f"### Archivo: {p}\n```markdown\n{content[:4000]}\n```\n"
+        if total + len(block) > max_chars:
+            break
+        chunks.append(block)
+        total += len(block)
+    return "\n".join(chunks)
 
 
-def call_llm(prompt):
-    api_key = os.environ["LLM_API_KEY"]
-    api_url = os.environ.get("LLM_API_URL", "https://api.openai.com/v1/chat/completions")
-    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+def get_existing_diagram() -> str:
+    if MAIN_DIAGRAM_FILE.exists():
+        return MAIN_DIAGRAM_FILE.read_text(encoding="utf-8", errors="replace")
+    return ""
+
+
+def get_existing_issues_titles() -> list[str]:
+    try:
+        out = run_cmd(["gh", "issue", "list", "--state", "all", "--limit", "100", "--json", "title"])
+        data = json.loads(out)
+        return [item["title"] for item in data]
+    except Exception:
+        return []
+
+
+def build_prompt(changed_files: list[str], files_context: str, existing_diagram: str, existing_issues: list[str]) -> str:
+    return f"""Analiza los siguientes cambios recientes en el repositorio de software y devuelve un JSON estricto con exactamente dos claves: "diagram_markdown" e "issues".
+
+Archivos modificados:
+{json.dumps(changed_files, ensure_ascii=False)}
+
+Contenido de los archivos modificados:
+{files_context}
+
+Diagrama Mermaid actual (en {MAIN_DIAGRAM_FILE}):
+{existing_diagram if existing_diagram else "(Aún no existe diagrama previo)"}
+
+Títulos de issues ya existentes en el repositorio (NO los dupliques):
+{json.dumps(existing_issues, ensure_ascii=False)}
+
+Instrucciones de salida (formato JSON obligatorio):
+1. "diagram_markdown": Documento Markdown completo con un título, breve descripción y un bloque ```mermaid (flowchart TD o graph TD) actualizado que refleje la arquitectura, módulos o flujo descritos en los archivos. Si ya había diagrama previo, intégralo y actualízalo sin perder componentes válidos.
+2. "issues": Lista de objetos con tareas técnicas NUEVAS detectadas en los cambios (máximo 5 tareas concretas y accionables). Cada objeto debe tener:
+   - "title": Título corto y claro (ej. "Implementar servicio de autenticación RBAC").
+   - "body": Descripción estructurada en Markdown con secciones "## Contexto", "## Tareas técnicas" (checklist `- [ ]`) y "## Criterios de aceptación".
+   Si no hay tareas nuevas o ya existen en la lista de issues existentes, devuelve "issues": [].
+
+Responde SOLO con el objeto JSON válido, sin explicaciones fuera del JSON."""
+
+
+def call_llm(prompt: str) -> dict:
+    api_key = os.environ["LLM_API_KEY"].strip()
+    api_url = os.environ.get("LLM_API_URL", "https://api.openai.com/v1/chat/completions").strip()
+    model = os.environ.get("LLM_MODEL", "gpt-4o-mini").strip()
 
     payload = {
         "model": model,
-        "response_format": {"type": "json_object"},
         "messages": [
             {
                 "role": "system",
                 "content": (
-                    "Analiza los archivos del proyecto y devuelve ÚNICAMENTE un JSON válido con:\n"
-                    "1. 'diagrams': lista de objetos {'filename': 'arquitectura.md', 'content': '...'} "
-                    "con diagramas Mermaid actualizados para guardar en docs/diagramas/.\n"
-                    "2. 'new_issues': lista de objetos {'title': str, 'body': str, 'template_type': str} "
-                    "para contenidos, requisitos o módulos nuevos que aún no existan en los issues. "
-                    "Redacta 'body' siguiendo las plantillas en .github/ISSUE_TEMPLATE y criterios DoR/DoD."
+                    "Eres un arquitecto de software y gestor técnico de proyectos. "
+                    "Responde ÚNICAMENTE con un objeto JSON válido, sin texto adicional ni bloques markdown."
                 ),
             },
             {"role": "user", "content": prompt},
         ],
+        "temperature": 0.2,
     }
+
+    if "openai.com" in api_url:
+        payload["response_format"] = {"type": "json_object"}
 
     req = urllib.request.Request(
         api_url,
         data=json.dumps(payload).encode("utf-8"),
         headers={
-            "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/Jhoanmco",
+            "X-Title": "GitHub Actions Project Sync",
         },
-    )
-    with urllib.request.urlopen(req) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        content = data["choices"][0]["message"]["content"]
-        return json.loads(content)
-
-
-def main():
-    os.makedirs("docs/diagramas", exist_ok=True)
-    prompt = (
-        f"PLANTILLAS Y REGLAS:\n{collect_templates_and_rules()}\n\n"
-        f"DIAGRAMAS ACTUALES:\n{collect_diagrams()}\n\n"
-        f"ISSUES EXISTENTES (NO DUPLICAR):\n{json.dumps(get_existing_issues(), ensure_ascii=False)}\n\n"
-        f"ARCHIVOS DEL PROGRAMA Y DOCS:\n{collect_project_files()}"
+        method="POST",
     )
 
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        error_body = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Error HTTP {e.code} en {api_url} (modelo: {model}): {error_body}") from e
+
+    content = raw["choices"][0]["message"]["content"].strip()
+
+    # Limpia bloques ```json ... ``` si el modelo los incluye
+    if content.startswith("```"):
+        content = re.sub(r"^```(?:json)?\s*", "", content)
+        content = re.sub(r"\s*```$", "", content).strip()
+
+    # Extrae el primer objeto JSON si hubiera texto antes o después
+    start = content.find("{")
+    end = content.rfind("}")
+    if start != -1 and end != -1:
+        content = content[start : end + 1]
+
+    return json.loads(content)
+
+
+def main() -> None:
+    changed_files = get_changed_files()
+    if not changed_files:
+        print("No hay archivos modificados en las rutas monitoreadas.")
+        Path("new_issues.json").write_text("[]", encoding="utf-8")
+        return
+
+    print(f"Archivos detectados: {changed_files}")
+    files_context = read_files_context(changed_files)
+    existing_diagram = get_existing_diagram()
+    existing_issues = get_existing_issues_titles()
+
+    prompt = build_prompt(changed_files, files_context, existing_diagram, existing_issues)
     result = call_llm(prompt)
 
-    for diag in result.get("diagrams", []):
-        fname = os.path.basename(diag.get("filename", "arquitectura.md"))
-        if not fname.endswith(".md"):
-            fname += ".md"
-        out_path = os.path.join("docs/diagramas", fname)
-        with open(out_path, "w", encoding="utf-8") as f:
-            f.write(diag.get("content", "").strip() + "\n")
+    diagram_md = result.get("diagram_markdown", "").strip()
+    if diagram_md:
+        DIAGRAMS_DIR.mkdir(parents=True, exist_ok=True)
+        MAIN_DIAGRAM_FILE.write_text(diagram_md + "\n", encoding="utf-8")
+        print(f"Diagrama actualizado en {MAIN_DIAGRAM_FILE}")
 
-    with open("new_issues.json", "w", encoding="utf-8") as f:
-        json.dump(result.get("new_issues", []), f, ensure_ascii=False, indent=2)
+    issues = result.get("issues", [])
+    if not isinstance(issues, list):
+        issues = []
+
+    Path("new_issues.json").write_text(json.dumps(issues, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Issues nuevos detectados: {len(issues)}")
 
 
 if __name__ == "__main__":
