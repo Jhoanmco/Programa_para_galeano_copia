@@ -1,12 +1,12 @@
 # RF-001: Diagrama de Arquitectura - Módulo de Gestión de Usuarios y Roles
 
-Descripción breve del flujo y componentes del módulo de gestión de usuarios y roles, incluyendo autenticación, control de acceso RBAC y auditoría de accesos dentro de la carpeta Proyecto/.
+Descripción breve del flujo y componentes del módulo de gestión de usuarios y roles, incluyendo registro, autenticación con correo institucional y contraseña encriptada, control de acceso RBAC, rutas por rol y auditoría de accesos dentro de la carpeta `Proyecto/`.
 
 ```mermaid
 graph TD
     subgraph Usuario
         A[Registro de usuario]
-        B[Inicio de sesión]
+        B[Inicio de sesión con correo institucional y contraseña encriptada]
     end
 
     subgraph Auth
@@ -25,6 +25,7 @@ graph TD
         I[(Tabla usuarios)]
         J[(Tabla roles)]
         K[(Tabla auditoría de accesos)]
+        Q[(Último acceso por usuario)]
     end
 
     subgraph Rutas
@@ -34,6 +35,7 @@ graph TD
     end
 
     A --> I
+    A --> J
     B --> C
     C --> I
     C --> D
@@ -51,4 +53,5 @@ graph TD
     G -->|Denegado| P
     H -->|Denegado| P
     O --> K
+    O --> Q
 ```
