@@ -98,7 +98,7 @@ def call_llm(prompt: str) -> dict:
                 "role": "system",
                 "content": (
                     "Eres un arquitecto de software y gestor técnico de proyectos. "
-                    "Responde ÚNICAMENTE con un objeto JSON válido, sin texto adicional ni bloques markdown."
+                    "Responde ÚNICAMENTE con un único objeto JSON válido, sin texto adicional ni bloques markdown."
                 ),
             },
             {"role": "user", "content": prompt},
@@ -140,11 +140,15 @@ def call_llm(prompt: str) -> dict:
         content = re.sub(r"\s*```$", "", content).strip()
 
     start = content.find("{")
-    end = content.rfind("}")
-    if start != -1 and end != -1:
-        content = content[start : end + 1]
+    if start == -1:
+        raise RuntimeError(f"No se encontró JSON en la respuesta del modelo: {content[:500]}")
 
-    return json.loads(content)
+    decoder = json.JSONDecoder(strict=False)
+    obj, _ = decoder.raw_decode(content[start:])
+    if not isinstance(obj, dict):
+        raise RuntimeError(f"La respuesta JSON no es un objeto: {type(obj)}")
+
+    return obj
 
 def main() -> None:
     changed_files = get_changed_files()
