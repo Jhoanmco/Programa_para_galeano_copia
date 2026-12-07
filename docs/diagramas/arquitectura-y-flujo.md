@@ -1,58 +1,56 @@
 # Diagrama de arquitectura - Módulo de Gestión de Usuarios y Roles
 
-Breve descripción: Este diagrama muestra el flujo de registro, autenticación con correo institucional y contraseña encriptada, gestión de token, control de acceso RBAC por rol, registro del último acceso y cierre de sesión que invalida el token.
+Descripción breve: Flujo de registro, autenticación, gestión de token, control de acceso RBAC, registro del último acceso y cierre de sesión.
 
 ```mermaid
- graph TD
-     subgraph Usuario
-         A[Registro de usuario] --> I[(Tabla usuarios)]
-         A --> J[(Tabla roles)]
-     end
-
-     subgraph Auth
-         B[Inicio de sesión (correo institucional, contraseña encriptada)] --> C[Validación de credenciales]
-         C --> D[Generación de token de sesión]
-         C --> R[Registrar último acceso (fecha/hora)]
-     end
-
-     subgraph Logout
-         F[Cierre de sesión] --> G[Invalidar token activo]
-     end
-
-     subgraph RBAC
-         H{Verificación de rol y permisos}
-         H -->|Administrador| L[Ruta administrativa]
-         H -->|Coordinador| M[Ruta de coordinador]
-         H -->|Usuario| N[Ruta de usuario]
-         H -->|Denegado| P[Respuesta 403]
-     end
-
-     subgraph DB
-         I[(Tabla usuarios)]
-         J[(Tabla roles)]
-         K[(Tabla auditoría de accesos)]
-         Q[(Último acceso por usuario)]
-     end
-
-     subgraph Rutas
-         L -->|Permitido| O[Acceso a ruta]
-         M -->|Permitido| O
-         N -->|Permitido| O
-     end
-
-     A --> I
-     A --> J
-     B --> C
-     C --> D
-     D --> H
-     H --> L
-     H --> M
-     H --> N
-     P --> K
-     O --> K
-     K --> Q
-     F --> G
-     G --> D
-     R --> K
-     R --> Q
+flowchart TD
+       subgraph Usuario
+           A["Registro de usuario"]
+       end
+       subgraph Auth
+           B["Inicio de sesión (correo institucional, contraseña encriptada)"]
+           C["Validación de credenciales"]
+           D["Generación de token de sesión"]
+           R["Registrar último acceso (fecha/hora)"]
+       end
+       subgraph Logout
+           F["Cierre de sesión"]
+           G["Invalidar token activo"]
+       end
+       subgraph RBAC
+           H["Verificación de rol y permisos"]
+           L["Ruta administrativa"]
+           M["Ruta de coordinador"]
+           N["Ruta de usuario"]
+           P["Respuesta 403"]
+       end
+       subgraph DB
+           I["Tabla usuarios"]
+           J["Tabla roles"]
+           K["Tabla auditoría de accesos"]
+           Q["Último acceso por usuario"]
+       end
+       subgraph Rutas
+           O["Acceso a ruta"]
+       end
+       A --> I
+       A --> J
+       B --> C
+       C --> D
+       C --> R
+       D --> H
+       F --> G
+       G --> D
+       H --> L
+       H --> M
+       H --> N
+       H --> P
+       K --> Q
+       L -->|Permitido| O
+       M -->|Permitido| O
+       N -->|Permitido| O
+       O --> K
+       P --> K
+       R --> K
+       R --> Q
 ```
