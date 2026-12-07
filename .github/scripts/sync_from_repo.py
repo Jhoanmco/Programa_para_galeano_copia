@@ -83,7 +83,13 @@ Instrucciones de salida (formato JSON obligatorio):
    - "body": Descripción estructurada en Markdown con secciones "## Contexto", "## Tareas técnicas" (checklist `- [ ]`) y "## Criterios de aceptación".
    Si no hay tareas nuevas o ya existen en la lista de issues existentes, devuelve "issues": [].
 
-Responde SOLO con el objeto JSON válido, sin explicaciones fuera del JSON."""
+Responde SOLO con el objeto JSON válido, sin explicaciones fuera del JSON.
+
+Reglas estrictas para el bloque ```mermaid:
+- Usa siempre `flowchart TD`.
+- Encierra SIEMPRE los textos de los nodos entre comillas dobles si contienen paréntesis, comas, barras o signos, por ejemplo: B["Inicio de sesión (correo institucional, contraseña encriptada)"] y I[("Tabla usuarios")].
+- Usa identificadores simples sin espacios ni tildes para nodos y subgrafos (ej. `subgraph Usuario`, `subgraph Auth`, `A`, `B`, `I`, `J`).
+- No uses caracteres HTML ni saltos de línea sin escapar dentro de las etiquetas de los nodos."""
 
 
 def call_llm(prompt: str) -> dict:
