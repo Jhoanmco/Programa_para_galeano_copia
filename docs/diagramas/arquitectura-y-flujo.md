@@ -1,56 +1,67 @@
-# Diagrama de arquitectura - Módulo de Gestión de Usuarios y Roles
+# Diagrama de arquitectura - Gestión de usuarios, roles y aulas
 
-Descripción breve: Flujo de registro, autenticación, gestión de token, control de acceso RBAC, registro del último acceso y cierre de sesión.
+Descripción breve: Flujo de registro, autenticación, control de acceso RBAC, gestión de aulas, progreso de estudiantes, funciones Edge y sincronización con Supabase.
 
 ```mermaid
 flowchart TD
-       subgraph Usuario
-           A["Registro de usuario"]
-       end
-       subgraph Auth
-           B["Inicio de sesión (correo institucional, contraseña encriptada)"]
-           C["Validación de credenciales"]
-           D["Generación de token de sesión"]
-           R["Registrar último acceso (fecha/hora)"]
-       end
-       subgraph Logout
-           F["Cierre de sesión"]
-           G["Invalidar token activo"]
-       end
-       subgraph RBAC
-           H["Verificación de rol y permisos"]
-           L["Ruta administrativa"]
-           M["Ruta de coordinador"]
-           N["Ruta de usuario"]
-           P["Respuesta 403"]
-       end
-       subgraph DB
-           I["Tabla usuarios"]
-           J["Tabla roles"]
-           K["Tabla auditoría de accesos"]
-           Q["Último acceso por usuario"]
-       end
-       subgraph Rutas
-           O["Acceso a ruta"]
-       end
-       A --> I
-       A --> J
-       B --> C
-       C --> D
-       C --> R
-       D --> H
-       F --> G
-       G --> D
-       H --> L
-       H --> M
-       H --> N
-       H --> P
-       K --> Q
-       L -->|Permitido| O
-       M -->|Permitido| O
-       N -->|Permitido| O
-       O --> K
-       P --> K
-       R --> K
-       R --> Q
+    subgraph Usuario
+        A["Registro usuario"]
+    end
+    subgraph Auth
+        B["Inicio sesion"]
+        C["Validacion credenciales"]
+        D["Generacion token sesion"]
+        R["Registrar ultimo acceso"]
+    end
+    subgraph Logout
+        F["Cierre sesion"]
+        G["Invalidar token activo"]
+    end
+    subgraph RBAC
+        H["Verificacion rol permisos"]
+        L["Ruta administrativa"]
+        M["Ruta coordinador"]
+        N["Ruta usuario"]
+        P["Respuesta 403"]
+    end
+    subgraph DB
+        I["Tabla usuarios"]
+        J["Tabla roles"]
+        K["Tabla auditoria de accesos"]
+        Q["Ultimo acceso por usuario"]
+        U["Tabla aulas"]
+        S["Tabla progreso estudiantes"]
+        PIN["Tabla PIN aula"]
+    end
+    subgraph Funciones
+        SF["Funcion student login"]
+        CA["Funcion classroom admin"]
+    end
+    subgraph Rutas
+        O["Acceso a ruta"]
+    end
+    A --> I
+    A --> J
+    B --> C
+    C --> D
+    C --> R
+    D --> H
+    F --> G
+    G --> D
+    H --> L
+    H --> M
+    H --> N
+    H --> P
+    K --> Q
+    L --> O
+    M --> O
+    N --> O
+    O --> K
+    P --> K
+    R --> K
+    R --> Q
+    U --> S
+    S --> PIN
+    SF --> DB
+    CA --> DB
 ```
