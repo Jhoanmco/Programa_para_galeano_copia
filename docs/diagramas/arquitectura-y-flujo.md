@@ -1,67 +1,80 @@
-# Diagrama de arquitectura - Gestión de usuarios, roles y aulas
+# Diagrama de arquitectura - Camino Tactil
 
-Descripción breve: Flujo de registro, autenticación, control de acceso RBAC, gestión de aulas, progreso de estudiantes, funciones Edge y sincronización con Supabase.
+Descripción breve: Flujo de CI/CD, contenedor Docker y Nginx, despliegue en Render y Docker Compose, autenticación con Supabase, control de acceso RBAC, funciones Edge y base de datos de progreso y aulas.
 
 ```mermaid
 flowchart TD
-    subgraph Usuario
-        A["Registro usuario"]
+    subgraph CI_CD["GitHub Actions CI/CD"]
+        Lint["Lint y tipos"]
+        Test["Pruebas Vitest"]
+        Build["Build Vite"]
+        Publish["Publicar imagen en GHCR"]
     end
-    subgraph Auth
-        B["Inicio sesion"]
-        C["Validacion credenciales"]
-        D["Generacion token sesion"]
-        R["Registrar ultimo acceso"]
+    subgraph Registro["Registro de contenedor"]
+        GHCR["ghcr.io / Docker Hub"]
     end
-    subgraph Logout
-        F["Cierre sesion"]
-        G["Invalidar token activo"]
+    subgraph Despliegue["Despliegue"]
+        Render["Render Blueprint / Web service"]
+        Compose["Docker Compose local"]
     end
-    subgraph RBAC
-        H["Verificacion rol permisos"]
-        L["Ruta administrativa"]
-        M["Ruta coordinador"]
-        N["Ruta usuario"]
-        P["Respuesta 403"]
+    subgraph Contenedor["Contenedor de aplicacion"]
+        NodeBuild["Build stage: node:22-alpine"]
+        Nginx["Production stage: nginx:alpine"]
+        Puerto["Puerto 10000 / envsubst"]
     end
-    subgraph DB
-        I["Tabla usuarios"]
-        J["Tabla roles"]
-        K["Tabla auditoria de accesos"]
-        Q["Ultimo acceso por usuario"]
-        U["Tabla aulas"]
-        S["Tabla progreso estudiantes"]
-        PIN["Tabla PIN aula"]
+    subgraph Cliente["Cliente / Navegador"]
+        Web["Aplicacion web (localhost:3000 o Render)"]
+        LocalStorage["Almacenamiento local (modo offline)"]
     end
-    subgraph Funciones
-        SF["Funcion student login"]
-        CA["Funcion classroom admin"]
+    subgraph Auth["Autenticacion Supabase"]
+        Login["Inicio de sesion"]
+        Token["Generacion de token de sesion"]
+        Perfil["Tabla perfiles y roles"]
     end
-    subgraph Rutas
-        O["Acceso a ruta"]
+    subgraph RBAC["Control de acceso RBAC"]
+        Verificar["Verificacion de rol y permisos"]
+        Docente["Ruta docente"]
+        Acompanante["Ruta acompanante"]
+        Estudiante["Ruta estudiante"]
+        Denegado["Respuesta 403"]
     end
-    A --> I
-    A --> J
-    B --> C
-    C --> D
-    C --> R
-    D --> H
-    F --> G
-    G --> D
-    H --> L
-    H --> M
-    H --> N
-    H --> P
-    K --> Q
-    L --> O
-    M --> O
-    N --> O
-    O --> K
-    P --> K
-    R --> K
-    R --> Q
-    U --> S
-    S --> PIN
-    SF --> DB
-    CA --> DB
+    subgraph Funciones["Funciones Edge Supabase"]
+        StudentLogin["Funcion student-login (PIN)"]
+        ClassroomAdmin["Funcion classroom-admin"]
+    end
+    subgraph BaseDatos["Base de datos Supabase"]
+        Usuarios["('Tabla usuarios / perfiles')"]
+        Roles["('Tabla roles')"]
+        Aulas["('Tabla aulas')"]
+        Progreso["('Tabla progreso estudiantes')"]
+        PIN["('Tabla PIN aula')"]
+        Auditoria["('Tabla auditoria de accesos')"]
+    end
+
+    Lint --> Test
+    Test --> Build
+    Build --> Publish
+    Publish --> GHCR
+    GHCR --> Despliegue
+    Despliegue --> Contenedor
+    Contenedor --> Cliente
+    Cliente --> Auth
+    Auth --> Token
+    Token --> RBAC
+    RBAC --> Verificar
+    Verificar --> Docente
+    Verificar --> Acompanante
+    Verificar --> Estudiante
+    Verificar --> Denegado
+    Estudiante --> StudentLogin
+    Docente --> ClassroomAdmin
+    StudentLogin --> BaseDatos
+    ClassroomAdmin --> BaseDatos
+    RBAC --> BaseDatos
+    Auth --> BaseDatos
+    Cliente --> LocalStorage
+    Puerto --> Compose
+    Puerto --> Render
+    NodeBuild --> Nginx
+    Nginx --> Puerto
 ```
